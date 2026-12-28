@@ -1,0 +1,14 @@
+# Build outputs
+bin/
+obj/
+*.exe
+*.pdb
+*.zip
+
+# IDE / user files
+.vs/
+*.user
+*.suo
+
+# Local runtime data (contains user cursor backups and imported packs)
+CursorRotatorData/
