@@ -33,6 +33,22 @@ namespace CursorRotatorWin
             this.SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint |
                 ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
             SourceImage = EmbeddedAssets.LoadBitmap(filename);
+            BuildScaled();
+            if (ScaledImage != null)
+            {
+                panelW = ScaledImage.Width + 52;
+                panelH = 46 + ScaledImage.Height + 36;
+            }
+            else
+            {
+                panelW = 360;
+                panelH = 220;
+            }
+            this.ClientSize = new Size(panelW, panelH);
+            using (GraphicsPath rp = Theme.RoundRect(new RectangleF(0, 0, panelW, panelH), 20))
+            {
+                this.Region = new Region(rp);
+            }
             this.Click += delegate { this.Close(); };
             ClickTimer = new Timer();
             ClickTimer.Interval = 30;
@@ -51,31 +67,6 @@ namespace CursorRotatorWin
         protected override void OnShown(EventArgs e)
         {
             base.OnShown(e);
-            BuildScaled();
-            if (ScaledImage != null)
-            {
-                panelW = ScaledImage.Width + 52;
-                panelH = 46 + ScaledImage.Height + 36;
-            }
-            else
-            {
-                panelW = 360; panelH = 220;
-            }
-            this.ClientSize = new Size(panelW, panelH);
-            using (GraphicsPath rp = Theme.RoundRect(new RectangleF(0, 0, panelW, panelH), 20))
-            {
-                this.Region = new Region(rp);
-            }
-            try
-            {
-                if (this.Owner != null)
-                {
-                    Point p = this.Owner.PointToScreen(Point.Empty);
-                    this.Location = new Point(p.X + (this.Owner.ClientSize.Width - panelW) / 2,
-                        p.Y + (this.Owner.ClientSize.Height - panelH) / 2);
-                }
-            }
-            catch { }
             this.Focus();
             LeftWasDown = true;
             ClickTimer.Start();

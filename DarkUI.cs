@@ -2,7 +2,53 @@ using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
+using System.Runtime.InteropServices;
 using System.Windows.Forms;
+
+namespace CursorRotatorWin
+{
+    public static class ThemeHandCursors
+    {
+        private static Cursor cached;
+        private static string cachedPath;
+
+        public static Cursor Get()
+        {
+            string path = null;
+            try
+            {
+                using (Microsoft.Win32.RegistryKey key = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Control Panel\Cursors"))
+                {
+                    if (key != null) path = key.GetValue("Hand") as string;
+                }
+            }
+            catch { }
+            try
+            {
+                if (!string.IsNullOrEmpty(path)) path = Environment.ExpandEnvironmentVariables(path.Trim());
+                if (!string.IsNullOrEmpty(path) && System.IO.File.Exists(path))
+                {
+                    if (cached == null || !string.Equals(cachedPath, path, StringComparison.OrdinalIgnoreCase))
+                    {
+                        IntPtr h = Native.LoadCursorFromFile(path);
+                        Cursor old = cached;
+                        cached = null;
+                        cachedPath = null;
+                        try { if (old != null) old.Dispose(); } catch { }
+                        if (h != IntPtr.Zero)
+                        {
+                            cached = new Cursor(h);
+                            cachedPath = path;
+                        }
+                    }
+                    if (cached != null) return cached;
+                }
+            }
+            catch { }
+            return Cursors.Hand;
+        }
+    }
+}
 
 namespace CursorRotatorWin
 {
@@ -198,13 +244,20 @@ namespace CursorRotatorWin
     public class ModalMaskForm : Form
     {
         public event EventHandler MaskClicked;
+        private const int WS_EX_LAYERED = 0x00080000;
+        private const int WS_EX_NOACTIVATE = 0x08000000;
+        private const int WS_EX_TOOLWINDOW = 0x00000080;
+        private const byte AC_SRC_OVER = 0x00;
+        private const byte AC_SRC_ALPHA = 0x01;
+        private const int ULW_ALPHA = 0x02;
+
         protected override bool ShowWithoutActivation { get { return true; } }
         protected override CreateParams CreateParams
         {
             get
             {
                 CreateParams cp = base.CreateParams;
-                cp.ExStyle |= 0x08000000; // WS_EX_NOACTIVATE
+                cp.ExStyle |= WS_EX_NOACTIVATE | WS_EX_LAYERED | WS_EX_TOOLWINDOW;
                 return cp;
             }
         }
@@ -215,13 +268,79 @@ namespace CursorRotatorWin
             this.StartPosition = FormStartPosition.Manual;
             this.Bounds = bounds;
             this.BackColor = Color.Black;
-            this.Opacity = 0.5;
             this.ShowInTaskbar = false;
-            this.DoubleBuffered = true;
+            this.SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.Opaque, true);
             this.MouseDown += delegate(object s, MouseEventArgs e)
             {
                 if (e.Button == MouseButtons.Left && MaskClicked != null) MaskClicked(this, EventArgs.Empty);
             };
+        }
+
+        protected override void OnHandleCreated(EventArgs e)
+        {
+            base.OnHandleCreated(e);
+            ApplyLayeredSurface();
+        }
+
+        protected override void OnResize(EventArgs e)
+        {
+            base.OnResize(e);
+            if (IsHandleCreated) ApplyLayeredSurface();
+        }
+
+        protected override void OnPaintBackground(PaintEventArgs e) { }
+        protected override void OnPaint(PaintEventArgs e) { }
+
+        // Paint the 50% black veil directly into a layered surface before the
+        // window becomes visible. Using WinForms Opacity made the first presented
+        // frame white on some machines, which caused a visible white flash when
+        // opening dialogs / the reward preview.
+        private void ApplyLayeredSurface()
+        {
+            int w = this.Width, h = this.Height;
+            if (!this.IsHandleCreated || w <= 0 || h <= 0) return;
+            IntPtr screenDc = IntPtr.Zero, memDc = IntPtr.Zero, dib = IntPtr.Zero, old = IntPtr.Zero;
+            try
+            {
+                screenDc = Native.GetDC(IntPtr.Zero);
+                memDc = Native.CreateCompatibleDC(screenDc);
+                Native.BITMAPINFOHEADER bi = new Native.BITMAPINFOHEADER();
+                bi.biSize = 40;
+                bi.biWidth = w;
+                bi.biHeight = -h;
+                bi.biPlanes = 1;
+                bi.biBitCount = 32;
+                bi.biCompression = 0;
+                IntPtr bits;
+                dib = Native.CreateDIBSection(screenDc, ref bi, 0, out bits, IntPtr.Zero, 0);
+                if (dib == IntPtr.Zero || bits == IntPtr.Zero) return;
+                int bytes = w * h * 4;
+                byte[] buf = new byte[bytes];
+                for (int i = 3; i < bytes; i += 4) buf[i] = 128;
+                Marshal.Copy(buf, 0, bits, bytes);
+                old = Native.SelectObject(memDc, dib);
+                Native.POINT dst = new Native.POINT();
+                dst.X = this.Left;
+                dst.Y = this.Top;
+                Native.SIZE size = new Native.SIZE();
+                size.cx = w;
+                size.cy = h;
+                Native.POINT src = new Native.POINT();
+                Native.BLENDFUNCTION blend = new Native.BLENDFUNCTION();
+                blend.BlendOp = AC_SRC_OVER;
+                blend.BlendFlags = 0;
+                blend.SourceConstantAlpha = 255;
+                blend.AlphaFormat = AC_SRC_ALPHA;
+                Native.UpdateLayeredWindow(this.Handle, screenDc, ref dst, ref size, memDc, ref src, 0, ref blend, ULW_ALPHA);
+            }
+            catch { }
+            finally
+            {
+                try { if (old != IntPtr.Zero) Native.SelectObject(memDc, old); } catch { }
+                try { if (dib != IntPtr.Zero) Native.DeleteObject(dib); } catch { }
+                try { if (memDc != IntPtr.Zero) Native.DeleteDC(memDc); } catch { }
+                try { if (screenDc != IntPtr.Zero) Native.ReleaseDC(IntPtr.Zero, screenDc); } catch { }
+            }
         }
     }
 
@@ -264,9 +383,19 @@ namespace CursorRotatorWin
                 int h = 0;
                 if (okRect.Contains(e.Location)) h = 1;
                 else if (cancelRect.Contains(e.Location)) h = 2;
-                if (h != hover) { hover = h; Invalidate(); }
+                if (h != hover)
+                {
+                    hover = h;
+                    try { this.Cursor = h != 0 ? ThemeHandCursors.Get() : Cursors.Default; } catch { }
+                    Invalidate();
+                }
             };
-            this.MouseLeave += delegate { hover = 0; Invalidate(); };
+            this.MouseLeave += delegate
+            {
+                hover = 0;
+                try { this.Cursor = Cursors.Default; } catch { }
+                Invalidate();
+            };
             this.MouseDown += delegate(object s, MouseEventArgs e)
             {
                 if (e.Button != MouseButtons.Left) return;

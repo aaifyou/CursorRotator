@@ -183,38 +183,9 @@ namespace CursorRotatorWin
             }
         }
 
-        private Cursor ThemeHandCursor;
-        private string ThemeHandPath;
-
         private Cursor GetThemeHandCursor()
         {
-            string path = null;
-            try
-            {
-                using (RegistryKey key = Registry.CurrentUser.OpenSubKey(@"Control Panel\Cursors"))
-                {
-                    if (key != null) path = key.GetValue("Hand") as string;
-                }
-            }
-            catch { }
-            try
-            {
-                if (!string.IsNullOrEmpty(path)) path = Environment.ExpandEnvironmentVariables(path.Trim());
-                if (!string.IsNullOrEmpty(path) && File.Exists(path))
-                {
-                    if (ThemeHandCursor == null || !string.Equals(ThemeHandPath, path, StringComparison.OrdinalIgnoreCase))
-                    {
-                        Cursor nc = new Cursor(path);
-                        Cursor old = ThemeHandCursor;
-                        ThemeHandCursor = nc;
-                        ThemeHandPath = path;
-                        try { if (old != null) old.Dispose(); } catch { }
-                    }
-                    return ThemeHandCursor;
-                }
-            }
-            catch { }
-            return Cursors.Hand;
+            return ThemeHandCursors.Get();
         }
 
         protected override void OnMouseLeave(EventArgs e)
@@ -877,24 +848,118 @@ private void DeleteKey(string key)
                 SettingsWarning = L("选择路径不可用，已切换到默认位置，请重新选择位置！", "Selected folder is not writable. Switched to the default location; please choose again!");
                 this.Invalidate(); return;
             }
-            DataDirInput = abs;
-            if (string.Equals(Path.GetFullPath(abs), Path.GetFullPath(DataDir), StringComparison.OrdinalIgnoreCase))
+            string effective = ResolveSelectedDataRoot(abs);
+            if (!AppPaths.IsDirWritable(effective, true))
+            {
+                DataDirInput = DataDir;
+                SettingsWarning = L("选择路径不可用，已切换到默认位置，请重新选择位置！", "Selected folder is not writable. Switched to the default location; please choose again!");
+                this.Invalidate(); return;
+            }
+            DataDirInput = effective;
+            if (string.Equals(Path.GetFullPath(effective), Path.GetFullPath(DataDir), StringComparison.OrdinalIgnoreCase))
             {
                 SettingsWarning = "";
                 this.Invalidate(); return;
             }
-            CopyKnownData(DataDir, abs);
-            Settings.DataDir = abs;
+            if (!SwitchDataDir(DataDir, effective))
+            {
+                DataDirInput = DataDir;
+                SettingsWarning = L("数据保存位置切换失败", "Failed to change data folder");
+                this.Invalidate(); return;
+            }
+            Settings.DataDir = effective;
             Settings.Save();
-            DataDir = abs;
+            DataDir = effective;
             AppPaths.DataDir = DataDir;
             SettingsWarning = "";
             LoadItems(false);
-            StatusMsg = L("数据保存位置已切换：", "Data folder changed: ") + abs;
+            StatusMsg = L("数据保存位置已切换：", "Data folder changed: ") + effective;
             this.Invalidate();
         }
 
-        private void CopyDirSafe(string src, string dst)
+        private static bool IsKnownDataItemName(string name)
+        {
+            if (string.IsNullOrEmpty(name)) return false;
+            return string.Equals(name, "imported_packs", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(name, "local_files", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(name, "cache", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(name, "packs_index.json", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(name, "local_schemes.json", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(name, "original_cursors.json", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(name, "scheme_originals.json", StringComparison.OrdinalIgnoreCase);
+        }
+
+        private static string ResolveSelectedDataRoot(string selected)
+        {
+            string p;
+            try { p = Path.GetFullPath(Environment.ExpandEnvironmentVariables((selected ?? "").Trim())); }
+            catch { return selected ?? ""; }
+            if (!Directory.Exists(p)) return p;
+            try
+            {
+                string[] entries = Directory.GetFileSystemEntries(p);
+                if (entries.Length == 0) return p;
+                if (entries.Length == 1)
+                {
+                    string only = entries[0];
+                    if (Directory.Exists(only) && string.Equals(Path.GetFileName(only), "CursorRotatorData", StringComparison.OrdinalIgnoreCase))
+                        return only;
+                }
+                for (int i = 0; i < entries.Length; i++)
+                {
+                    if (!IsKnownDataItemName(Path.GetFileName(entries[i])))
+                        return Path.Combine(p, "CursorRotatorData");
+                }
+                return p;
+            }
+            catch { return p; }
+        }
+
+        private static bool HasLibraryData(string dir)
+        {
+            if (string.IsNullOrEmpty(dir) || !Directory.Exists(dir)) return false;
+            return File.Exists(Path.Combine(dir, "packs_index.json"))
+                || File.Exists(Path.Combine(dir, "local_schemes.json"))
+                || Directory.Exists(Path.Combine(dir, "imported_packs"));
+        }
+
+        private static bool IsSameOrInside(string path, string root)
+        {
+            try
+            {
+                string p = Path.GetFullPath(path).TrimEnd('\\', '/');
+                string r = Path.GetFullPath(root).TrimEnd('\\', '/');
+                if (string.Equals(p, r, StringComparison.OrdinalIgnoreCase)) return true;
+                return p.StartsWith(r + "\\", StringComparison.OrdinalIgnoreCase);
+            }
+            catch { return false; }
+        }
+
+        private bool SwitchDataDir(string oldDir, string newDir)
+        {
+            try
+            {
+                if (string.IsNullOrEmpty(oldDir)) return true;
+                string oldAbs = Path.GetFullPath(oldDir).TrimEnd('\\', '/');
+                string newAbs = Path.GetFullPath(newDir).TrimEnd('\\', '/');
+                if (string.Equals(oldAbs, newAbs, StringComparison.OrdinalIgnoreCase)) return true;
+                if (!AppPaths.IsDirWritable(newAbs, true)) return false;
+                if (Directory.Exists(oldAbs) && HasLibraryData(oldAbs))
+                {
+                    if (HasLibraryData(newAbs))
+                    {
+                        // 目标目录已有程序数据：不覆盖它，直接切换使用
+                        return true;
+                    }
+                    if (!MigrateKnownData(oldAbs, newAbs)) return false;
+                    CleanupKnownData(oldAbs, newAbs);
+                }
+                return true;
+            }
+            catch { return false; }
+        }
+
+        private void CopyDirOverwrite(string src, string dst)
         {
             if (!Directory.Exists(src)) return;
             Directory.CreateDirectory(dst);
@@ -902,36 +967,130 @@ private void DeleteKey(string key)
             for (int i = 0; i < files.Length; i++)
             {
                 string target = Path.Combine(dst, Path.GetFileName(files[i]));
-                if (!File.Exists(target)) File.Copy(files[i], target, true);
+                File.Copy(files[i], target, true);
             }
             string[] dirs = Directory.GetDirectories(src);
             for (int i = 0; i < dirs.Length; i++)
-                CopyDirSafe(dirs[i], Path.Combine(dst, Path.GetFileName(dirs[i])));
+                CopyDirOverwrite(dirs[i], Path.Combine(dst, Path.GetFileName(dirs[i])));
         }
 
-        private void CopyKnownData(string oldDir, string newDir)
+        private bool MigrateKnownData(string oldDir, string newDir)
         {
             try
             {
-                if (string.IsNullOrEmpty(oldDir) || !Directory.Exists(oldDir)) return;
-                string oldAbs = Path.GetFullPath(oldDir).TrimEnd('\\') + "\\";
-                string newAbs = Path.GetFullPath(newDir).TrimEnd('\\') + "\\";
-                if (string.Equals(oldAbs, newAbs, StringComparison.OrdinalIgnoreCase)) return;
-                if (newAbs.StartsWith(oldAbs, StringComparison.OrdinalIgnoreCase)) return;
+                Directory.CreateDirectory(newDir);
                 string[] dirs = new string[] { "imported_packs", "local_files" };
                 for (int i = 0; i < dirs.Length; i++)
                 {
                     string s = Path.Combine(oldDir, dirs[i]);
-                    string d = Path.Combine(newDir, dirs[i]);
-                    if (Directory.Exists(s)) CopyDirSafe(s, d);
+                    if (!Directory.Exists(s)) continue;
+                    if (IsSameOrInside(newDir, s)) return false;
+                    CopyDirOverwrite(s, Path.Combine(newDir, dirs[i]));
                 }
                 string[] files = new string[] { "packs_index.json", "local_schemes.json", "original_cursors.json", "scheme_originals.json" };
                 for (int i = 0; i < files.Length; i++)
                 {
                     string s = Path.Combine(oldDir, files[i]);
-                    string d = Path.Combine(newDir, files[i]);
-                    if (File.Exists(s) && !File.Exists(d)) File.Copy(s, d, true);
+                    if (!File.Exists(s)) continue;
+                    File.Copy(s, Path.Combine(newDir, files[i]), true);
                 }
+                for (int i = 0; i < files.Length; i++)
+                    RewriteJsonPaths(Path.Combine(newDir, files[i]), oldDir, newDir);
+                return true;
+            }
+            catch { return false; }
+        }
+
+        private static object RewriteJsonValue(object val, string oldRoot, string newRoot)
+        {
+            Dictionary<string, object> dict = val as Dictionary<string, object>;
+            if (dict != null)
+            {
+                List<string> keys = new List<string>(dict.Keys);
+                for (int i = 0; i < keys.Count; i++)
+                    dict[keys[i]] = RewriteJsonValue(dict[keys[i]], oldRoot, newRoot);
+                return dict;
+            }
+            object[] arr = val as object[];
+            if (arr != null)
+            {
+                for (int i = 0; i < arr.Length; i++)
+                    arr[i] = RewriteJsonValue(arr[i], oldRoot, newRoot);
+                return arr;
+            }
+            string s = val as string;
+            if (s != null)
+            {
+                try
+                {
+                    string oldAbs = Path.GetFullPath(oldRoot).TrimEnd('\\', '/');
+                    string norm = s.Replace('/', '\\');
+                    if (norm.StartsWith(oldAbs, StringComparison.OrdinalIgnoreCase))
+                    {
+                        string tail = norm.Substring(oldAbs.Length);
+                        if (tail.Length == 0 || tail[0] == '\\' || tail[0] == '/')
+                            return Path.Combine(Path.GetFullPath(newRoot), tail.TrimStart('\\', '/'));
+                    }
+                }
+                catch { }
+            }
+            return val;
+        }
+
+        private static void RewriteJsonPaths(string file, string oldRoot, string newRoot)
+        {
+            string tmp = file + ".tmp";
+            try
+            {
+                if (!File.Exists(file)) return;
+                string text = File.ReadAllText(file, Encoding.UTF8);
+                if (string.IsNullOrEmpty(text)) return;
+                Dictionary<string, object> data = JsonUtil.ParseObject(text);
+                if (data.Count == 0) return;
+                object rewritten = RewriteJsonValue(data, oldRoot, newRoot);
+                File.WriteAllText(tmp, JsonUtil.Serialize(rewritten), new UTF8Encoding(false));
+                if (File.Exists(file)) File.Delete(file);
+                File.Move(tmp, file);
+            }
+            catch
+            {
+                try { if (File.Exists(tmp)) File.Delete(tmp); } catch { }
+            }
+        }
+
+        private void CleanupKnownData(string oldDir, string newDir)
+        {
+            string oldAbs = Path.GetFullPath(oldDir).TrimEnd('\\', '/');
+            string newAbs = Path.GetFullPath(newDir).TrimEnd('\\', '/');
+            string[] dirs = new string[] { "imported_packs", "local_files", "cache" };
+            for (int i = 0; i < dirs.Length; i++)
+            {
+                string p = Path.Combine(oldAbs, dirs[i]);
+                try
+                {
+                    if (Directory.Exists(p))
+                    {
+                        if (IsSameOrInside(newAbs, p)) continue;
+                        Directory.Delete(p, true);
+                    }
+                }
+                catch { }
+            }
+            string[] files = new string[] { "packs_index.json", "local_schemes.json", "original_cursors.json", "scheme_originals.json" };
+            for (int i = 0; i < files.Length; i++)
+            {
+                string p = Path.Combine(oldAbs, files[i]);
+                try
+                {
+                    if (File.Exists(p)) File.Delete(p);
+                }
+                catch { }
+            }
+            try
+            {
+                if (string.Equals(Path.GetFileName(oldAbs), "CursorRotatorData", StringComparison.OrdinalIgnoreCase)
+                    && Directory.Exists(oldAbs) && Directory.GetFileSystemEntries(oldAbs).Length == 0)
+                    Directory.Delete(oldAbs, false);
             }
             catch { }
         }
@@ -948,6 +1107,12 @@ private void DeleteKey(string key)
             Rectangle maskRect;
             try { maskRect = new Rectangle(this.PointToScreen(Point.Empty), this.ClientSize); }
             catch { maskRect = Screen.PrimaryScreen.WorkingArea; }
+            try
+            {
+                f.Location = new Point(maskRect.Left + (maskRect.Width - f.Width) / 2,
+                    maskRect.Top + (maskRect.Height - f.Height) / 2);
+            }
+            catch { }
             ModalMaskForm mask = new ModalMaskForm(maskRect);
             mask.MaskClicked += delegate { try { f.Close(); } catch { } };
             try { mask.Show(this); } catch { }
