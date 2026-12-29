@@ -8,7 +8,6 @@ namespace CursorRotatorWin
 {
     public class RewardPreviewForm : Form
     {
-        private string AssetPath;
         private string Caption;
         private bool IsEn = false;
         private Image SourceImage;
@@ -18,7 +17,6 @@ namespace CursorRotatorWin
 
         public RewardPreviewForm(string filename, string caption, bool isEn)
         {
-            AssetPath = Path.Combine(AppPaths.AssetsDir, filename);
             Caption = caption;
             IsEn = isEn;
             this.FormBorderStyle = FormBorderStyle.None;
@@ -29,7 +27,7 @@ namespace CursorRotatorWin
             this.KeyPreview = true;
             this.SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint |
                 ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
-            try { if (File.Exists(AssetPath)) SourceImage = Image.FromFile(AssetPath); } catch { }
+            SourceImage = EmbeddedAssets.LoadBitmap(filename);
             this.Click += delegate { this.Close(); };
             this.KeyDown += delegate(object s, KeyEventArgs e)
             {

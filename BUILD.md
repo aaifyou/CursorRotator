@@ -18,7 +18,7 @@
 
 ## 运行资源
 
-`CursorRotator.exe` 需要与 `assets` 目录保持在同一级目录，`assets` 中存放赞赏码图片资源。仓库已包含 `assets` 和 `app.ico`。
+赞赏码图片已经内嵌在 `EmbeddedAssets.cs` 中，并随源码一起编译进 `CursorRotator.exe`，运行时不需要 `assets` 文件夹。`app.ico` 仅用于编译时设置 exe 图标。
 
 ## 打包便携版
 
@@ -26,6 +26,5 @@
 
 - `CursorRotator.exe`
 - `app.ico`
-- `assets/`
 
 首次运行程序会在同目录自动创建 `CursorRotatorData` 数据文件夹；如果目录不可写则回退到 `%APPDATA%\CursorRotator`。

@@ -13,13 +13,8 @@ namespace CursorRotatorWin
     {
         private Bitmap LoadAssetBitmap(string filename)
         {
-            try
-            {
-                string p = Path.Combine(AppPaths.AssetsDir, filename);
-                if (!File.Exists(p)) return null;
-                return new Bitmap(p);
-            }
-            catch { return null; }
+            // Embedded in CursorRotator.exe; external assets are intentionally not used.
+            return EmbeddedAssets.LoadBitmap(filename);
         }
 
         private void PaintSettings(Graphics g)

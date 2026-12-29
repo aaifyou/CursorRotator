@@ -10,5 +10,6 @@ obj/
 *.user
 *.suo
 
-# Local runtime data (contains user cursor backups and imported packs)
+# Local runtime data / raw resource staging
 CursorRotatorData/
+assets/

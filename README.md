@@ -27,6 +27,7 @@
 - **后台与托盘**：开机自启、关闭窗口时可选择隐藏到托盘或彻底退出，首次关闭有提示且只提示一次。
 - **深色界面**：暗色标题栏、自定义深色右键菜单、深色弹窗；所有语言下的二级弹窗统一使用 50% 黑色遮罩。
 - **设置页**：开机自启、界面语言、关闭行为、数据保存位置（浏览 / 选择）、版本信息、作者信息、赞赏码大图预览。
+- **赞赏码内嵌**：两张赞赏码图片已内嵌在 `CursorRotator.exe` 内，不依赖外部 `assets` 文件夹；删除或替换程序旁边的文件不会影响内置赞赏码。
 
 ## 下载与运行
 
@@ -54,7 +55,7 @@
 "C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /target:winexe /platform:x64 /optimize+ /out:CursorRotator.exe /win32icon:app.ico /r:System.dll /r:System.Core.dll /r:System.Drawing.dll /r:System.Windows.Forms.dll /r:System.Web.Extensions.dll /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll /r:Microsoft.CSharp.dll *.cs
 ```
 
-编译后的 `CursorRotator.exe` 需要与 `assets` 目录保持在同一级目录（仓库中已包含 `assets`、`app.ico`）。
+编译后的 `CursorRotator.exe` 为单文件运行，已包含赞赏码图片资源，不需要额外的 `assets` 目录。
 
 ## 仓库结构
 
@@ -65,13 +66,13 @@
 ├─ Native.cs               Win32 原生 API 封装
 ├─ Theme.cs                颜色、字体、圆角绘制等主题工具
 ├─ DarkUI.cs               深色右键菜单、模态弹窗与 50% 遮罩
+├─ EmbeddedAssets.cs       内嵌的赞赏码图片资源（Base64）
 ├─ MainForm.cs             主界面绘制与交互
 ├─ MainForm.Settings.cs    设置页、方案管理、右键菜单事件
 ├─ RewardPreviewForm.cs    赞赏码大图预览
 ├─ Program.cs              程序入口
 ├─ app.ico                 应用图标
-├─ assets/                 赞赏码图片资源
-└─ BUILD.md                 源码构建说明
+└─ BUILD.md                源码构建说明
 ```
 
 ## 说明
@@ -79,7 +80,8 @@
 - 指针设置写入当前用户（HKCU）的 Windows 指针方案，不修改系统全局机器配置；
 - 删除系统方案会从当前用户的 Windows 指针方案列表中移除对应项；
 - 首次运行时会自动备份原始指针，之后可以在界面中恢复原始指针；
-- 本仓库为 C# WinForms 版本的正式发布仓库；Python 版本作为早期对照参考版本，不在本仓库内。
+- 本仓库为 C# WinForms 版本的正式发布仓库；Python 版本作为早期对照参考版本，不在本仓库内；
+- 赞赏码已编入源码并内嵌进 exe，适合防止发布后被外部文件替换或误删；但作为开源项目，无法阻止他人修改源码后重新编译。
 
 ## 赞赏支持
 
