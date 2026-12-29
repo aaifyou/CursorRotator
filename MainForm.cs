@@ -55,6 +55,7 @@ namespace CursorRotatorWin
         private Bitmap QrWechat;
         private Bitmap QrAlipay;
         private Icon AppIcon;
+        private Bitmap HeaderLogo;
         private RewardPreviewForm ActivePreview = null;
         private string DataDirBoxShownFor = "";
         private bool DataDirEditing = false;
@@ -84,6 +85,7 @@ namespace CursorRotatorWin
                 try { string ip = Path.Combine(AppPaths.BaseDir, "app.ico"); if (File.Exists(ip)) AppIcon = new Icon(ip); } catch { }
             }
             if (AppIcon != null) this.Icon = AppIcon;
+            try { HeaderLogo = EmbeddedAssets.LoadHeaderLogoBitmap(); } catch { }
 
             LoadItems(true);
             InitControls();
@@ -431,7 +433,21 @@ namespace CursorRotatorWin
 
         private void PaintHeader(Graphics g)
         {
-            if (AppIcon != null)
+            if (HeaderLogo != null)
+            {
+                try
+                {
+                    InterpolationMode oldInterp = g.InterpolationMode;
+                    PixelOffsetMode oldOffset = g.PixelOffsetMode;
+                    g.InterpolationMode = InterpolationMode.NearestNeighbor;
+                    g.PixelOffsetMode = PixelOffsetMode.Half;
+                    g.DrawImage(HeaderLogo, new Rectangle(24, 17, 34, 34));
+                    g.InterpolationMode = oldInterp;
+                    g.PixelOffsetMode = oldOffset;
+                }
+                catch { }
+            }
+            else if (AppIcon != null)
             {
                 try { g.DrawIcon(AppIcon, new Rectangle(24, 17, 34, 34)); } catch { }
             }

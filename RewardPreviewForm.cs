@@ -2,6 +2,7 @@ using System;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Windows.Forms;
 
 namespace CursorRotatorWin
@@ -14,6 +15,10 @@ namespace CursorRotatorWin
         private Bitmap ScaledImage;
         private int panelW = 360;
         private int panelH = 300;
+        private Timer ClickTimer;
+        private bool LeftWasDown = true;
+        [DllImport("user32.dll")]
+        private static extern short GetAsyncKeyState(int vKey);
 
         public RewardPreviewForm(string filename, string caption, bool isEn)
         {
@@ -29,6 +34,14 @@ namespace CursorRotatorWin
                 ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
             SourceImage = EmbeddedAssets.LoadBitmap(filename);
             this.Click += delegate { this.Close(); };
+            ClickTimer = new Timer();
+            ClickTimer.Interval = 30;
+            ClickTimer.Tick += delegate
+            {
+                bool down = (GetAsyncKeyState(0x01) & 0x8000) != 0;
+                if (down && !LeftWasDown) { this.Close(); return; }
+                LeftWasDown = down;
+            };
             this.KeyDown += delegate(object s, KeyEventArgs e)
             {
                 if (e.KeyCode == Keys.Escape) this.Close();
@@ -63,8 +76,9 @@ namespace CursorRotatorWin
                 }
             }
             catch { }
-            this.Capture = true;
             this.Focus();
+            LeftWasDown = true;
+            ClickTimer.Start();
             this.Invalidate();
         }
 
@@ -127,6 +141,7 @@ namespace CursorRotatorWin
         {
             if (disposing)
             {
+                if (ClickTimer != null) { try { ClickTimer.Stop(); ClickTimer.Dispose(); } catch { } ClickTimer = null; }
                 if (ScaledImage != null) { try { ScaledImage.Dispose(); } catch { } ScaledImage = null; }
                 if (SourceImage != null) { try { SourceImage.Dispose(); } catch { } SourceImage = null; }
             }
