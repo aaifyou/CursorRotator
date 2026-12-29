@@ -6,6 +6,7 @@ using System.Drawing.Text;
 using System.IO;
 using System.Text;
 using System.Windows.Forms;
+using Microsoft.Win32;
 
 namespace CursorRotatorWin
 {
@@ -178,8 +179,42 @@ namespace CursorRotatorWin
             if (want != HoverAction)
             {
                 HoverAction = want;
-                try { this.Cursor = want == "hand" ? Cursors.Hand : Cursors.Default; } catch { }
+                try { this.Cursor = want == "hand" ? GetThemeHandCursor() : Cursors.Default; } catch { }
             }
+        }
+
+        private Cursor ThemeHandCursor;
+        private string ThemeHandPath;
+
+        private Cursor GetThemeHandCursor()
+        {
+            string path = null;
+            try
+            {
+                using (RegistryKey key = Registry.CurrentUser.OpenSubKey(@"Control Panel\Cursors"))
+                {
+                    if (key != null) path = key.GetValue("Hand") as string;
+                }
+            }
+            catch { }
+            try
+            {
+                if (!string.IsNullOrEmpty(path)) path = Environment.ExpandEnvironmentVariables(path.Trim());
+                if (!string.IsNullOrEmpty(path) && File.Exists(path))
+                {
+                    if (ThemeHandCursor == null || !string.Equals(ThemeHandPath, path, StringComparison.OrdinalIgnoreCase))
+                    {
+                        Cursor nc = new Cursor(path);
+                        Cursor old = ThemeHandCursor;
+                        ThemeHandCursor = nc;
+                        ThemeHandPath = path;
+                        try { if (old != null) old.Dispose(); } catch { }
+                    }
+                    return ThemeHandCursor;
+                }
+            }
+            catch { }
+            return Cursors.Hand;
         }
 
         protected override void OnMouseLeave(EventArgs e)
